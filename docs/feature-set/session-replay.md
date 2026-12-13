@@ -20,6 +20,18 @@ console error or failed request lines up with what was on screen at that moment.
 - Replay assets are bundled so the report plays back **offline** (`src/generated/player-assets.js`).
 - Large or long sessions produce larger report files.
 
+### Record a streamed browser
+
+When recording a tab that shows a [browser running inside your browser](https://cloudbrowser.tv/browser-in-browser),
+the DOM replay can show the viewer's controls while the picture inside the viewer is blank
+or stale. A streamed canvas can change its pixels without changing the outer page's DOM.
+
+Start the recording just before the visible change and stop it while the result is
+still on screen. OpenJam takes screenshots at both points. Those still images appear
+on the same timeline as the replay and are included in the exported HTML.
+For console messages, requests, or elements from the site in the inner browser, capture
+the site's tab in that browser. Review the images before sharing the report.
+
 ## Test data
 
 - Deterministic e2e fixture the replay is exercised against: `test/e2e/fixture.html`
