@@ -108,6 +108,11 @@ export function createCdpLane({ session, pushEvent, maybeErrorScreenshot }) {
 
   // ---- CDP event routing ----------------------------------------------------
 
+  // Runtime.enable / Log.enable replay what the tab collected before we attached.
+  // Recording is forward-only (README, Limitations): those aren't part of it, and
+  // an old error must not trigger an error screenshot either.
+  const isHistory = (timestamp) => timestamp != null && timestamp < session.startWall;
+
   function onDebuggerEvent(source, method, params) {
     if (!session.recording || source.tabId !== session.tabId) return;
 
@@ -175,6 +180,7 @@ export function createCdpLane({ session, pushEvent, maybeErrorScreenshot }) {
         break;
       }
       case "Runtime.consoleAPICalled": {
+        if (isHistory(params.timestamp)) break;
         const text = (params.args || []).map(formatRemoteObject).join(" ");
         pushEvent({
           t: params.timestamp || Date.now(),
@@ -187,6 +193,7 @@ export function createCdpLane({ session, pushEvent, maybeErrorScreenshot }) {
         break;
       }
       case "Runtime.exceptionThrown": {
+        if (isHistory(params.timestamp)) break;
         const d = params.exceptionDetails || {};
         const text = (d.exception && d.exception.description) || d.text || "Uncaught exception";
         pushEvent({
@@ -207,6 +214,7 @@ export function createCdpLane({ session, pushEvent, maybeErrorScreenshot }) {
       }
       case "Log.entryAdded": {
         const e = params.entry;
+        if (isHistory(e.timestamp)) break;
         if (e.source === "network" || e.level === "verbose") break; // network errors already captured
         pushEvent({
           t: e.timestamp || Date.now(),

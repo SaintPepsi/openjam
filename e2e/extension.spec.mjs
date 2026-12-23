@@ -201,6 +201,32 @@ test("captures console, network and screenshots onto one timeline", async () => 
   await popup.close();
 });
 
+test("errors from before Start stay out of the report", async () => {
+  // On attach Chrome replays the tab's old console messages and exceptions.
+  // Disconfirming input: drop the isHistory() check in src/lanes/cdp.js.
+  const popup = await openPopup(context, extensionId);
+  const fixture = await context.newPage();
+  await fixture.goto(fixtureServer.url);
+  const makeNoise = (when) => fixture.evaluate((w) => {
+    console.error(w + " console");
+    setTimeout(() => { throw new Error(w + " exception"); });
+  }, when);
+  await makeNoise("old");
+  await fixture.waitForTimeout(300);
+  await sendAction(popup, { action: "start", tabId: await tabIdOf(popup, fixtureServer.url) });
+  await fixture.bringToFront();
+  await makeNoise("new");
+  await fixture.waitForTimeout(500);
+  const viewer = await stopAndOpenViewer(context, popup);
+
+  const row = (text) => viewer.locator(".timeline .row", { hasText: text });
+  await expect(row("new console")).toHaveCount(1);
+  await expect(row("new exception")).toHaveCount(1);
+  await expect(row("old console")).toHaveCount(0);
+  await expect(row("old exception")).toHaveCount(0);
+  for (const p of [viewer, fixture, popup]) await p.close();
+});
+
 test("session replay plays back to the fixture's final state", async () => {
   const { viewer, popup } = await recordSession();
 
