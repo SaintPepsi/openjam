@@ -69,6 +69,7 @@ details.device[open] summary::before{transform:rotate(90deg)}
   cursor:pointer;align-items:baseline;transition:background .12s ease}
 .row+.row{margin-top:1px}
 .row:hover{background:#151a24}
+.has-speech .row{grid-template-columns:132px 76px 1fr}
 .row .time{color:var(--muted);font-variant-numeric:tabular-nums;font-size:11.5px;white-space:nowrap;font-family:var(--mono)}
 .badge{font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:3px 0;border-radius:999px;
   text-align:center;align-self:start;font-family:var(--mono)}
@@ -77,8 +78,10 @@ details.device[open] summary::before{transform:rotate(90deg)}
 .b-error{background:#3a1f23;color:var(--red)}
 .b-log{background:#26303a;color:var(--muted)}
 .b-screenshot{background:#1f3a2a;color:var(--green)}
+.b-speech{background:#3a2a1f;color:var(--terra)}
 .summary{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:13px;line-height:1.5}
-.row.lvl-error .summary,.row.lvl-warning .summary{white-space:normal}
+.row.lvl-error .summary,.row.lvl-warning .summary,.row.kind-speech .summary{white-space:normal}
+.row.kind-speech .summary{font-family:var(--sans);font-size:14px}
 .row.oj-audio-active{background:var(--audio);box-shadow:inset 3px 0 0 var(--accent)}
 .lvl-error .summary{color:var(--red)}
 .lvl-warning .summary{color:var(--orange)}
@@ -107,6 +110,9 @@ export const REPLAY_CSS = `
 .oj-stage{position:relative;overflow:hidden;background:#fff;border-radius:12px 12px 0 0;border:1px solid var(--line);border-bottom:0}
 .oj-stage .replayer-wrapper{transform-origin:0 0;position:absolute;left:0;top:0}
 .oj-stage iframe{border:0;pointer-events:none}
+.oj-caption{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:2;max-width:88%;width:max-content;
+  padding:7px 13px;border-radius:9px;background:rgba(11,13,18,.86);color:var(--fg);font:600 15px/1.45 var(--sans);text-align:center;pointer-events:none}
+.oj-caption[hidden]{display:none}
 .oj-controls{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--card);
   border:1px solid var(--line);border-radius:0 0 12px 12px;box-shadow:var(--card-shadow)}
 .oj-controls button{background:#242a35;color:var(--fg);border:1px solid var(--line);border-radius:999px;
@@ -222,7 +228,9 @@ export function mountReplay(container, report, ReplayerCtor) {
       if (playing) replayer.play(t);
       else replayer.pause(t);
     } else {
-      replayer.pause(total); // hold the final frame
+      // Hold the final frame. +1: the engine applies only events strictly before
+      // the target, so pausing at `total` itself would drop the last one.
+      replayer.pause(total + 1);
       tailAt = t;
       tailWall = now();
     }
@@ -350,6 +358,22 @@ export function mountReplay(container, report, ReplayerCtor) {
     if (pick) pick.classList.add("oj-audio-active");
   }
 
+  // Spoken text as captions: the phrase being said at the current moment. Held
+  // briefly past its end so short phrases stay readable; the next one replaces it.
+  var speech = (report.events || []).filter(function (e) { return e.kind === "speech"; })
+    .sort(function (a, b) { return a.t - b.t; });
+  var caption = el("div", "oj-caption");
+  caption.hidden = true;
+  if (speech.length) stage.appendChild(caption);
+  function showCaption(wall) {
+    var said = null;
+    for (var i = 0; i < speech.length && speech[i].t <= wall; i++) said = speech[i];
+    if (said && wall > Math.max((said.detail && said.detail.endT) || 0, said.t + 1000) + 1000) said = null;
+    var text = said ? said.title : "";
+    if (caption.textContent !== text) caption.textContent = text;
+    caption.hidden = !said;
+  }
+
   // Scale the recorded viewport to fit the stage width.
   var stageW = Math.min(player.clientWidth || 1024, 1024);
   var scale = Math.min(1, stageW / pageW);
@@ -371,6 +395,7 @@ export function mountReplay(container, report, ReplayerCtor) {
     }
     time.textContent = fmt(t) + " / " + fmt(duration);
     highlightRow(replayStart + t);
+    showCaption(replayStart + t);
     syncAudio(t);
     if (playing) rafId = requestAnimationFrame(paint);
   }
@@ -466,8 +491,8 @@ export function renderReport(container, report) {
   var events = (report.events || []).slice().sort(function (a, b) { return a.t - b.t; });
   var meta = report.meta || {};
   var device = report.device || {};
-  var KINDS = ["console", "network", "error", "log", "screenshot"];
-  var active = { console: true, network: true, error: true, log: true, screenshot: true };
+  var KINDS = ["console", "network", "error", "log", "screenshot", "speech"];
+  var active = { console: true, network: true, error: true, log: true, screenshot: true, speech: true };
   var query = "";
 
   function el(tag, cls, text) {
@@ -480,6 +505,13 @@ export function renderReport(container, report) {
     if (ms == null) return "";
     if (ms < 1000) return "+" + Math.round(ms) + "ms";
     return "+" + (ms / 1000).toFixed(2) + "s";
+  }
+  // When an event happened; spoken phrases last a while, so they show a range.
+  function timeLabel(ev) {
+    var start = ev.rel != null ? ev.rel : ev.t - (meta.capturedAt || 0);
+    var endT = ev.kind === "speech" && ev.detail && ev.detail.endT;
+    if (!endT || endT <= ev.t) return relTime(start);
+    return "+" + (start / 1000).toFixed(2) + "s – " + ((start + endT - ev.t) / 1000).toFixed(2) + "s";
   }
   function bytes(n) {
     if (n == null) return "";
@@ -603,6 +635,7 @@ export function renderReport(container, report) {
   container.appendChild(toolbar);
 
   var tl = el("div", "timeline");
+  if (events.some(function (e) { return e.kind === "speech"; })) tl.className += " has-speech";
   container.appendChild(tl);
 
   function buildSummary(ev) {
@@ -672,9 +705,9 @@ export function renderReport(container, report) {
     events.forEach(function (ev) {
       if (!matches(ev)) return;
       shown++;
-      var row = el("div", "row " + (ev.level ? "lvl-" + ev.level : ""));
+      var row = el("div", "row kind-" + ev.kind + " " + (ev.level ? "lvl-" + ev.level : ""));
       row.dataset.t = String(ev.t);
-      row.appendChild(el("div", "time", relTime(ev.rel != null ? ev.rel : ev.t - (meta.capturedAt || 0))));
+      row.appendChild(el("div", "time", timeLabel(ev)));
       row.appendChild(el("div", "badge b-" + ev.kind, ev.kind));
       row.appendChild(buildSummary(ev));
       var open = false;

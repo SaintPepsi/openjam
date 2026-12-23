@@ -36,11 +36,12 @@
  *
  * ── Public API ──────────────────────────────────────────────────────────────
  *   .recording (bool)                 get/set recording state
- *   .setStatus({ recording, eventCount })
+ *   .setStatus({ recording, saving, eventCount })  saving: button disabled until the report is stored
  *   .setMics([{id,label}], selectedId)
+ *   .setSpokenText({ supported, enabled })  "Spoken text" checkbox under the mic picker
  *   .showError(msg) / .showWarning(msg) / .clearNotices()
  *   attributes: recording, mic, demo, tilt
- *   events (bubbling, composed): oj-toggle, oj-mic-toggle{enabled}, oj-mic-change{deviceId}, oj-action{id}
+ *   events (bubbling, composed): oj-toggle, oj-mic-toggle{enabled}, oj-mic-change{deviceId}, oj-spoken-toggle{enabled}, oj-action{id}
  * ========================================================================== */
 (function () {
   "use strict";
@@ -92,6 +93,7 @@
     ".row .ic{width:18px; height:18px; flex:0 0 auto; display:grid; place-items:center}",
     ".ic svg{width:16px; height:16px; stroke:var(--accent); stroke-width:2; fill:none; stroke-linecap:round; stroke-linejoin:round}",
     ".row.primary{background:var(--accent); color:var(--accent-ink); border-color:transparent; justify-content:center; font-weight:700}",
+    ".row.primary:disabled{opacity:.6; cursor:progress}",
     ".row.primary .ic svg{stroke:var(--accent-ink)}",
     ".row.primary:hover{background:#8bbcff}",
     ":host([recording]) .row.primary{background:var(--red); color:#fff}",
@@ -123,6 +125,8 @@
     ":host([mic]) .mic-body{max-height:120px; opacity:1; padding-bottom:12px}",
     "select{width:100%; box-sizing:border-box; background:var(--bg); color:var(--fg); border:1px solid var(--line);",
     "  border-radius:8px; padding:7px 9px; font-size:12.5px; font-family:var(--sans); margin-bottom:4px}",
+    ".spoken{display:flex; align-items:center; gap:8px; margin-top:6px; font-size:12.5px; color:var(--fg); cursor:pointer}",
+    ".spoken input{margin:0; accent-color:var(--accent); cursor:pointer}",
     /* "listening…" indicator: shown beside the toggle while recording with mic on */
     ".listening{font-family:var(--mono); font-size:10px; color:var(--accent); letter-spacing:.04em; white-space:nowrap}",
     ".listening::before{content:'\\25CF'; margin-right:4px}",
@@ -163,6 +167,7 @@
     "      </div>",
     "      <div class='mic-body'>",
     "        <select aria-label='Microphone'></select>",
+    "        <label class='spoken' hidden><input type='checkbox'>Add spoken text to the report</label>",
     "      </div>",
     "    </div>",
     "    <div class='notice err' hidden></div>",
@@ -180,6 +185,7 @@
       this.attachShadow({ mode: "open" }).appendChild(TPL.content.cloneNode(true));
       this._elapsed = 0;
       this._eventCount = 0;
+      this._saving = false;
       this._error = "";
       this._warning = "";
       this._warningActions = [];
@@ -195,6 +201,8 @@
       this._elMicHead = r.querySelector("[data-act=mic]");
       this._elMicSub = r.querySelector(".mic-sub");
       this._elSelect = r.querySelector("select");
+      this._elSpoken = r.querySelector(".spoken");
+      this._elSpokenBox = r.querySelector(".spoken input");
       this._elListening = r.querySelector(".listening");
       this._elStLbl = r.querySelector(".st-lbl");
       this._elStMeta = r.querySelector(".st-meta");
@@ -211,6 +219,9 @@
       });
       this._elSelect.addEventListener("change", () => {
         this._emit("oj-mic-change", { deviceId: this._elSelect.value || null });
+      });
+      this._elSpokenBox.addEventListener("change", () => {
+        this._emit("oj-spoken-toggle", { enabled: this._elSpokenBox.checked });
       });
 
       this._render();
@@ -237,7 +248,8 @@
       s = s || {};
       if ("recording" in s) this.recording = !!s.recording;
       if ("eventCount" in s && s.eventCount != null) this._eventCount = s.eventCount;
-      if (this._elToggle) this._elToggle.disabled = false; // round-trip settled: release the re-entrancy guard
+      this._saving = !!s.saving;
+      if (this._elToggle) this._elToggle.disabled = this._saving; // round-trip settled: release the re-entrancy guard
       this._render();
     }
 
@@ -250,6 +262,12 @@
         if (o.value === selectedId) o.selected = true;
         this._elSelect.appendChild(o);
       });
+    }
+
+    // Hidden until the host says the browser can transcribe on-device.
+    setSpokenText(s) {
+      this._elSpoken.hidden = !s.supported;
+      this._elSpokenBox.checked = !!s.enabled;
     }
 
     showError(msg) { this._error = msg || ""; this._render(); }
@@ -289,12 +307,12 @@
     _render() {
       if (!this._elToggle) return;
       this._elMicHead.setAttribute("aria-checked", String(this.micEnabled));
-      var rec = this.recording;
-      this._elToggleT.textContent = rec ? "Stop & open report" : "Start recording";
+      var rec = this.recording && !this._saving;
+      this._elToggleT.textContent = this._saving ? "Saving report…" : rec ? "Stop & open report" : "Start recording";
       this._elIcon.innerHTML = rec
         ? "<svg viewBox='0 0 24 24' aria-hidden='true'><rect x='6' y='6' width='12' height='12' rx='2' fill='currentColor' stroke='none'/></svg>"
         : "<span class='dotr'></span>";
-      this._elStLbl.textContent = rec ? "REC" : "Idle";
+      this._elStLbl.textContent = this._saving ? "Saving" : rec ? "REC" : "Idle";
       // meta: demo shows a timer; live shows the event count
       if (rec) {
         this._elStMeta.textContent = this.hasAttribute("demo")

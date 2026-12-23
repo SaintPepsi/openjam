@@ -128,7 +128,7 @@ async function startAudioRecorder() {
         justification: "Record microphone narration for a local bug report.",
       });
     }
-    const res = await chrome.runtime.sendMessage({ type: "oj-audio-start", deviceId: audioSettings.deviceId || null });
+    const res = await chrome.runtime.sendMessage({ type: "oj-audio-start", deviceId: audioSettings.deviceId || null, spokenLang: audioSettings.spokenLang || null });
     if (!res || !res.ok) throw new Error((res && res.error) || "audio start failed");
     session.audioActive = true;
   } catch (err) {
@@ -138,12 +138,24 @@ async function startAudioRecorder() {
   }
 }
 
+// Each spoken phrase becomes a timeline event at the moment it was said, so the
+// viewer, export, search and AI manifest treat it like any other captured event.
+function pushSpokenText({ lang, phrases, error }) {
+  for (const { t, endT, text } of phrases) {
+    pushEvent({ t, kind: KIND.SPEECH, title: text, detail: { message: text, endT, lang } });
+  }
+  if (error) {
+    pushEvent({ t: Date.now(), kind: KIND.LOG, level: "warning", title: "Spoken text unavailable", detail: { message: error } });
+  }
+}
+
 async function stopAudioRecorder() {
   if (!session.audioActive) return null;
   session.audioActive = false;
   try {
     const res = await chrome.runtime.sendMessage({ type: "oj-audio-stop" });
-    return res && res.dataUrl ? res : null;
+    if (res && res.spoken) pushSpokenText(res.spoken);
+    return res && res.audio && res.audio.dataUrl ? res.audio : null;
   } catch {
     return null;
   } finally {
@@ -246,9 +258,13 @@ function reducedCaptureWarning(blockedBy, attachError) {
 }
 
 async function startRecording(tabId) {
+  // Saving outlasts session.recording (the transcript is still finishing), and
+  // starting resets the session: it would wipe the recording being saved.
+  if (session.stopping) return { ok: false, error: "The last recording is still being saved. Try again in a few seconds." };
   if (session.recording) return { ok: false, error: "Already recording." };
   const guard = await recordableTabError(tabId);
   if (guard) return { ok: false, error: guard };
+  if (session.recording) return { ok: false, error: "Already recording." }; // a second start got here first
   Object.assign(session, {
     stopping: false,
     tabId,
@@ -322,21 +338,26 @@ async function salvageRecording(note) {
 async function endSession({ note } = {}) {
   const tabId = session.tabId;
   try {
-    await chrome.tabs.sendMessage(tabId, { action: "oj-rrweb-stop" });
-  } catch {
-    // content scripts absent or tab already gone — nothing left to stop.
+    try {
+      await chrome.tabs.sendMessage(tabId, { action: "oj-rrweb-stop" });
+    } catch {
+      // content scripts absent or tab already gone — nothing left to stop.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    setRecording(false);
+    const endWall = Date.now(); // finishing the transcript isn't part of the recording
+    await session.lane.stop(tabId);
+    const audio = await stopAudioRecorder();
+    return await finalizeRecording({ note, audio, endWall });
+  } finally {
+    session.stopping = false; // even on failure, or no recording could ever start again
   }
-  await new Promise((resolve) => setTimeout(resolve, 400));
-  setRecording(false);
-  await session.lane.stop(tabId);
-  const audio = await stopAudioRecorder();
-  return finalizeRecording({ note, audio });
 }
 
 // Build the report from the current session and open the viewer. Shared by the
 // clean stop path and the salvage path, so an interrupted capture follows the
 // exact same persistence (incl. the storage-quota degradation in saveReport).
-async function finalizeRecording({ note, audio } = {}) {
+async function finalizeRecording({ note, audio, endWall }) {
   if (note) {
     pushEvent({ t: Date.now(), kind: KIND.LOG, level: "warning", title: note, detail: { message: note } });
   }
@@ -345,7 +366,7 @@ async function finalizeRecording({ note, audio } = {}) {
     meta: {
       version: chrome.runtime.getManifest().version,
       capturedAt: session.startWall,
-      durationMs: Date.now() - session.startWall,
+      durationMs: endWall - session.startWall,
       capture: session.lane.name,
       pageUrl: session.device && session.device.url,
       pageTitle: session.device && session.device.title,
@@ -442,6 +463,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       case "getStatus":
         sendResponse({
           recording: session.recording,
+          saving: session.stopping,
           eventCount: session.events.length,
           tabId: session.tabId,
           capture: session.lane.name,

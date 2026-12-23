@@ -1,6 +1,6 @@
 # OpenJam Privacy Policy
 
-_Last updated: 2026-06-15_
+_Last updated: 2026-12-23_
 
 OpenJam records browser sessions **entirely on your machine**. There is no
 backend, no account, no analytics, and no telemetry.
@@ -12,6 +12,11 @@ recorded tab: console messages, JavaScript errors, network request metadata
 and text response bodies, screenshots, device/environment info (user agent,
 viewport, timezone), and a DOM session replay ([rrweb](https://github.com/rrweb-io/rrweb)).
 Password fields are masked in the replay by default.
+
+If you turn on mic narration, your microphone is recorded too, and your browser turns
+what you say into text **on your device** (you can switch that part off). OpenJam never
+uses remote speech recognition. Chrome may download a language pack to do this, which
+sends none of your audio or report data.
 
 ## Where it goes
 

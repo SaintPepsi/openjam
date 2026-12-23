@@ -21,7 +21,7 @@ test("counts events per kind and derives console.error", () => {
 
 test("schema legend documents every kind", () => {
   const m = buildManifest(report([]));
-  expect(Object.keys(m.schema).sort()).toEqual(["console", "error", "log", "network", "screenshot"]);
+  expect(Object.keys(m.schema).sort()).toEqual(["console", "error", "log", "network", "screenshot", "speech"]);
   expect(typeof m._doc).toBe("string");
 });
 

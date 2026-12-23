@@ -3,6 +3,7 @@
 // mic-permission flow; only the DOM wiring changed to the component's API/events.
 
 import { renderErrorReport } from "./issue-link.js";
+import { supportsLocalSpeech, pickLocalLanguage } from "./src/spoken-text.js";
 
 const ENV = { version: chrome.runtime.getManifest().version, userAgent: navigator.userAgent };
 const oj = document.getElementById("oj");
@@ -40,24 +41,33 @@ oj.addEventListener("oj-action", (e) => {
 });
 
 /* ---------------- record / stop ---------------- */
+let toggling = false; // the poll must not re-enable the button while a click is being handled
 oj.addEventListener("oj-toggle", async () => {
+  toggling = true;
+  try { await toggle(); } finally { toggling = false; }
+  await refresh();
+});
+
+async function toggle() {
   oj.clearNotices();
   const status = await send("getStatus");
+  if (status.saving) return;
   if (status.recording) {
+    oj.setStatus({ recording: false, saving: true });
     const res = await send("stop");
     if (!res.ok) showFailure(res.error);
-    else { window.close(); return; }        // report opens in a new tab, popup closes
+    else window.close();                    // report opens in a new tab, popup closes
   } else {
+    await ensureSpokenText();
     const res = await send("start", { tabId: await activeTabId() });
     if (!res.ok) showFailure(res.error);
     else if (res.warning) showReduced(res);
   }
-  await refresh();
-});
+}
 
 async function refresh() {
   const s = await send("getStatus");
-  oj.setStatus({ recording: !!s.recording, eventCount: s.eventCount || 0 });
+  oj.setStatus({ recording: !!s.recording, saving: !!s.saving, eventCount: s.eventCount || 0 });
 }
 
 /* ---------------- mic narration (audio) ---------------- */
@@ -92,6 +102,7 @@ oj.addEventListener("oj-mic-toggle", async (e) => {
   }
   await listMics(null);
   oj.showError("");   // grant is present now: clear any stale "grant access" error
+  await ensureSpokenText();
 });
 
 oj.addEventListener("oj-mic-change", (e) => saveAudio({ deviceId: e.detail.deviceId }));
@@ -107,7 +118,65 @@ async function loadAudio() {
   else if (s.enabled) oj.showWarning("Microphone access isn't granted. Turn narration on to grant it.");
 }
 
+/* ---------------- spoken text (on-device transcription) ---------------- */
+// audioSettings.spokenLang: the language to transcribe, null = turned off (or
+// not possible here), undefined = never set up. On by default with narration.
+const SR = globalThis.SpeechRecognition;
+let settingUp = null; // one setup at a time, shared by every caller
+
+// Must be called from a user click: install() needs user activation and may
+// make Chrome download a language pack. Nothing the user says is ever sent.
+function setUpSpokenText() {
+  settingUp ??= (async () => {
+    const lang = await pickLocalLanguage(SR, navigator.languages);
+    let ready = false;
+    if (lang) {
+      // Saved before the download: closing the popup must not lose the choice.
+      await saveAudio({ spokenLang: lang });
+      oj.showWarning("Setting up speech-to-text (" + lang + "), one time only, up to a minute. Keep this open. Chrome may download a language pack. Your voice stays on this machine.");
+      try { ready = await SR.install({ langs: [lang], processLocally: true }); } catch { /* reported below */ }
+    }
+    oj.clearNotices();
+    const { audioSettings } = await chrome.storage.local.get("audioSettings");
+    if (lang && audioSettings.spokenLang !== lang) return; // switched off meanwhile
+    oj.setSpokenText({ supported: true, enabled: ready });
+    if (ready) return;
+    await saveAudio({ spokenLang: null });
+    oj.showWarning(lang
+      ? "Chrome couldn't set up on-device speech for " + lang + ". Narration will still be recorded as audio."
+      : "Chrome has no on-device speech for your languages. Narration will still be recorded as audio.");
+  })().finally(() => { settingUp = null; });
+  return settingUp;
+}
+
+// Narration is on, and text was never set up or its setup was cut short (closed
+// browser): the language is saved but Chrome doesn't have it.
+async function ensureSpokenText() {
+  if (!supportsLocalSpeech(SR) || !(await micGranted())) return;
+  const { audioSettings } = await chrome.storage.local.get("audioSettings");
+  if (!audioSettings || !audioSettings.enabled || audioSettings.spokenLang === null) return;
+  const lang = audioSettings.spokenLang;
+  if (settingUp || !lang || (await SR.available({ langs: [lang], processLocally: true })) === "downloadable") await setUpSpokenText();
+}
+
+oj.addEventListener("oj-spoken-toggle", async (e) => {
+  oj.clearNotices();
+  if (e.detail.enabled) await setUpSpokenText();
+  else await saveAudio({ spokenLang: null });
+});
+
+async function loadSpokenText() {
+  if (!supportsLocalSpeech(SR)) return;
+  const { audioSettings } = await chrome.storage.local.get("audioSettings");
+  const lang = audioSettings ? audioSettings.spokenLang : undefined;
+  oj.setSpokenText({ supported: true, enabled: lang !== null });
+  if (lang && (await SR.available({ langs: [lang], processLocally: true })) === "downloading") {
+    oj.showWarning("Chrome is still downloading the " + lang + " language pack. Spoken text starts once it is ready.");
+  }
+}
+
 /* ---------------- boot + poll ---------------- */
 refresh();
 loadAudio();
-setInterval(refresh, 1000);
+loadSpokenText();
+setInterval(() => { if (!toggling) refresh(); }, 1000);

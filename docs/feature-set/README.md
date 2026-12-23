@@ -19,6 +19,7 @@ choose to share it. See [Privacy & data control](privacy.md).
 | [Data capture](data-capture.md) | Console logs, JS errors, network, browser logs, environment |
 | [Screenshots](screenshots.md) | Screenshots at start/stop, on errors, and on demand |
 | [Audio narration](audio-narration.md) | Opt-in mic narration, recorded locally and synced to the timeline |
+| [Spoken text](spoken-text.md) | What you said while narrating, as text on the timeline and replay captions, transcribed on-device |
 | [Bug report export](bug-report.md) | One self-contained, offline HTML file with a correlated timeline |
 | [AI manifest](ai-manifest.md) | An embedded, AI-readable index so agents can diagnose reports fast |
 | [Privacy & data control](privacy.md) | Nothing uploaded; everything local; you decide what's shared |

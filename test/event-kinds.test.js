@@ -2,7 +2,7 @@ import { test, expect } from "bun:test";
 import { KIND, KINDS, LEGEND } from "../event-kinds.js";
 
 test("KINDS lists every kind the recorder emits", () => {
-  expect([...KINDS].sort()).toEqual(["console", "error", "log", "network", "screenshot"]);
+  expect([...KINDS].sort()).toEqual(["console", "error", "log", "network", "screenshot", "speech"]);
 });
 
 test("kind values are unique", () => {

@@ -161,6 +161,7 @@ is left untouched).
 |---|---|
 | `manifest.json` | MV3 manifest |
 | `background.js` | Capture engine — CDP attach, event routing, rrweb orchestration, report assembly |
+| `src/spoken-text.js` | On-device transcription of mic narration into timestamped phrases |
 | `src/rrweb-recorder.js` | Content-script session recorder (bundled to `dist/rrweb-recorder.js`) |
 | `build.mjs` | esbuild: bundles the recorder, generates `src/generated/player-assets.js` |
 | `report-builder.js` | Generates the self-contained HTML export (timeline + replay player) |
