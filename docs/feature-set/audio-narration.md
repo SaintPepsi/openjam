@@ -73,6 +73,7 @@ the embedded `#openjam-data` JSON.
 
 ## Related
 
+- [Spoken text](spoken-text.md) — the narration as text, where it was said
 - [Session replay](session-replay.md) — the DOM replay the narration plays back in sync with
 - [Data capture](data-capture.md) — the console/network/error lanes on the same timeline
 - [Bug report export](bug-report.md) — how the narration is packaged into one offline file

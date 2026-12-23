@@ -6,6 +6,7 @@
 //   npm run build && npx playwright test e2e/audio.spec.mjs
 import { test, expect } from "@playwright/test";
 import { buildReportHTML } from "../report-builder.js";
+import * as playerAssets from "../src/generated/player-assets.js";
 import {
   launchExtension,
   serveFixture,
@@ -393,6 +394,39 @@ test("playback runs through the replay's end, out the narration tail, without st
   await expect(page.locator("#replay .oj-controls button", { hasText: "↺ Replay" })).toBeVisible({ timeout: 8000 });
   await expect(label).toHaveText("0:03 / 0:03");
   expect(await page.evaluate(() => window.__ojPendingFrames())).toBe(0);
+  await page.close();
+});
+
+test("scrubbing into the narration tail shows the page's final state", async () => {
+  // REAL replay engine: it applies only events strictly before the seek target,
+  // so holding the last frame at exactly the last event's time dropped it.
+  // Disconfirming input: seek()'s `replayer.pause(total)` leaves the counter at 0.
+  const text = (textContent, id) => ({ type: 3, textContent, id });
+  const node = (tagName, id, childNodes) => ({ type: 2, tagName, attributes: {}, childNodes, id });
+  const page0 = { type: 0, id: 1, childNodes: [node("html", 2, [node("head", 3, []), node("body", 4, [node("p", 5, [text("0", 6)])])])] };
+  const report = {
+    ...AUDIO_REPORT,
+    audio: { dataUrl: silentWavDataUrl(4), mime: "audio/wav", startWall: 1000, durationMs: 4000 },
+    rrwebEvents: [
+      { type: 4, timestamp: 1000, data: { href: "http://x/", width: 800, height: 600 } },
+      { type: 2, timestamp: 1010, data: { node: page0, initialOffset: { top: 0, left: 0 } } },
+      { type: 3, timestamp: 2000, data: { source: 0, texts: [{ id: 6, value: "1" }], attributes: [], removes: [], adds: [] } },
+    ],
+  };
+  const page = await context.newPage();
+  await page.setContent(buildReportHTML(report, playerAssets), { waitUntil: "domcontentloaded" });
+  const counter = page.frameLocator("#replay .replayer-wrapper iframe").locator("p");
+  const bar = page.locator("#replay .oj-progress");
+  const { width } = await bar.boundingBox();
+  const scrubTo = (ms) => bar.click({ position: { x: (width * ms) / 4000, y: 4 } });
+
+  await expect(counter).toHaveText("0");
+  await scrubTo(3000);
+  await expect(counter).toHaveText("1");
+  await scrubTo(500); // and back: the change is undone, not stuck
+  await expect(counter).toHaveText("0");
+  await scrubTo(3500);
+  await expect(counter).toHaveText("1");
   await page.close();
 });
 

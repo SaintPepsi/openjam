@@ -10,6 +10,7 @@ export const KIND = {
   ERROR: "error",
   LOG: "log",
   SCREENSHOT: "screenshot",
+  SPEECH: "speech",
 };
 
 export const KINDS = Object.values(KIND);
@@ -21,4 +22,6 @@ export const LEGEND = {
   [KIND.ERROR]: "detail: message,url,line,column,stack",
   [KIND.LOG]: "detail: message,url,source",
   [KIND.SCREENSHOT]: "title labels the moment; detail: image (a data URL) or error",
+  [KIND.SPEECH]:
+    "what the reporter said aloud, at t; detail: message (the words; machine-transcribed, may contain mistakes), endT (epoch ms), lang",
 };

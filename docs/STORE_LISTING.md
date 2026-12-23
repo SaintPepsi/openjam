@@ -98,7 +98,7 @@ Injects OpenJam's rrweb replay recorder into the recorded tab (when the content 
 
 **offscreen**
 ```
-The MV3 service worker has no DOM and cannot run getUserMedia/MediaRecorder, so the opt-in microphone-narration feature records in an offscreen document instead. It is created only when the user has enabled "Record audio" and starts a recording, and is closed when the recording stops. The narration is embedded in the local report file; nothing is transmitted.
+The MV3 service worker has no DOM and cannot run getUserMedia/MediaRecorder, so the opt-in microphone-narration feature records in an offscreen document instead. It is created only when the user has enabled "Record audio" and starts a recording, and is closed when the recording stops. The narration is embedded in the local report file; nothing is transmitted. Unless the user turns spoken text off, the same document transcribes the narration, using the browser's on-device speech recognition only.
 ```
 
 **host permissions (`<all_urls>`)**
